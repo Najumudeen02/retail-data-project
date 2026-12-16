@@ -1,9 +1,11 @@
+from datetime import datetime
 from logger import logger
 
 def transform_posts(posts):
     clean_posts = []
 
     for post in posts:
+
         clean_post = {
                 "user_id": post["user_id"],
                 "post_id": post["post_id"],
@@ -11,7 +13,9 @@ def transform_posts(posts):
                 "updated_at": post["updated_at"]
         }
         clean_posts.append(clean_post)
+
     return clean_posts
+
 
 def filter_incremental_posts(posts, last_run):
 
@@ -19,9 +23,10 @@ def filter_incremental_posts(posts, last_run):
         logger.info("First run: all records selected")
         return posts
 
+    last_run_datetime = datetime.fromisoformat(last_run)
     incremental_posts = [
         post for post in posts
-        if post["updated_at"] > last_run
+        if datetime.fromisoformat(post["updated_at"])  > last_run_datetime
     ]
 
     logger.info(

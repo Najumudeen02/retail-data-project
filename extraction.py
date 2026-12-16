@@ -1,10 +1,13 @@
 
 import json
+import time
 
 import requests
 
-from config import API_URL, API_TIMEOUT
+from config import API_URL, API_TIMEOUT, MAX_RETRIES
 from logger import logger
+
+#API_URL = "https://jsonplaceholder.typicode.com/posts/"
 
 def extract_posts_from_file():
 
@@ -22,22 +25,46 @@ def extract_posts_from_file():
 
 def extract_posts():
 
-    try:
-        response = requests.get(
-            API_URL,
-            timeout=API_TIMEOUT
-        )
+    for attempt in range(1,MAX_RETRIES+1):
+        try:
+            
+            response = requests.get(
+                API_URL,
+                timeout=API_TIMEOUT
+            )
 
-        if response.status_code == 200:
-            logger.info("Request succeeded")
-            return response.json()
+            if response.status_code == 200:
+                logger.info("Request successful on attempt No: %s", attempt)
+                posts = response.json()
+                if isinstance(posts, list):
+                    return posts
+                else:
+                    logger.error("Invalid API response")
+                    if attempt < MAX_RETRIES:
+                        time.sleep(2)
+                 
+            else:
+                logger.error(
+                "Request failed with status code: %s",
+                    response.status_code
+                    )
+                logger.error(
+                       "Request failed on attempt No: %s",
+                       attempt
+                    )
 
-        logger.error(
-            "Request failed with status code: %s",
-            response.status_code
-        )
-        return None
+                if attempt < MAX_RETRIES:
+                    time.sleep(2)
 
-    except requests.exceptions.RequestException:
-        logger.exception("Request failed")
-        return None
+        except requests.exceptions.JSONDecodeError:
+            logger.error("API returned invalid JSON")
+            if attempt < MAX_RETRIES:
+               time.sleep(2)
+
+        except requests.exceptions.RequestException:
+            logger.exception("Request failed on attempt No: %s ", attempt)
+            if attempt < MAX_RETRIES:
+                time.sleep(2)
+
+    logger.error("All request attempts failed")
+    return None

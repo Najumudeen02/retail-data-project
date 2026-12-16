@@ -2,6 +2,7 @@ import sqlite3
 
 from config import DATABASE_PATH
 from logger import logger
+from datetime import datetime
 
 def initialize_database():
 
@@ -42,6 +43,16 @@ def initialize_pipeline_metadata():
             )
         """)
 
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS pipeline_runs (
+            run_id INTEGER PRIMARY KEY,
+            started_at TEXT,
+            finished_at TEXT,
+            status TEXT,
+            records_processed INTEGER
+            )
+        """)        
+
         connection.commit()
 
     except sqlite3.Error:
@@ -51,6 +62,82 @@ def initialize_pipeline_metadata():
 
     finally:
        connection.close()
+
+def start_pipeline_run():
+
+    logger.info("Pipeline run in the database")
+
+    started_at = datetime.now().isoformat()
+
+    connection = sqlite3.connect(DATABASE_PATH)
+    cursor = connection.cursor()
+    
+    try:
+        cursor.execute("""
+            INSERT INTO pipeline_runs (
+            pipeline_name,
+            started_at,
+            status,
+            records_processed
+            )
+            VALUES (?, ?, ?, ?)
+            """, (
+            "posts_pipeline",
+            started_at,
+            "RUNNING",
+            0
+            ))
+
+        run_id = cursor.lastrowid
+    
+        connection.commit()
+        logger.info("Pipeline run started. Run ID: %s", run_id)
+    
+    except sqlite3.Error:
+        connection.rollback()
+        logger.exception("Failed to start pipeline run")
+        raise
+    
+    finally:
+        connection.close()
+
+    return run_id
+
+def finish_pipeline_run(current_run_id, status, no_records):
+
+    logger.info("Pipeline run in the database")
+
+    end_datetime = datetime.now().isoformat()
+
+    connection = sqlite3.connect(DATABASE_PATH)
+    cursor = connection.cursor()
+    
+    try:
+        cursor.execute("""
+            update pipeline_runs
+            set
+               finished_at = ?,
+               status = ?,
+               records_processed= ?
+            where run_id = ?
+            """, (
+            end_datetime,
+            status,
+            no_records,
+            current_run_id
+            ))
+
+        connection.commit()
+        logger.info("Pipeline run ended. Run ID: %s", current_run_id)
+    
+    except sqlite3.Error:
+        connection.rollback()
+        logger.exception("Pipeline run update failed")
+        raise
+    
+    finally:
+        connection.close()
+
 
 def get_last_successful_run():
 
@@ -89,7 +176,7 @@ def load_posts(clean_posts,connection):
         for post in clean_posts:
 
             cursor.execute("""
-                    SELECT title
+                    SELECT title,user_id
                     FROM posts
                     WHERE post_id = ?
                     """, (post["post_id"],))
@@ -98,7 +185,7 @@ def load_posts(clean_posts,connection):
 
             if existing is None:
                 inserted += 1
-            elif existing[0] == post["title"]:
+            elif existing[0] == post["title"] and existing[1] == post["user_id"]:
                 skipped += 1
             else:
                 updated += 1
@@ -111,7 +198,8 @@ def load_posts(clean_posts,connection):
                 user_id = excluded.user_id,
                 title = excluded.title,
                 updated_at = excluded.updated_at
-                WHERE posts.title <> excluded.title
+                WHERE posts.title <> excluded.title OR 
+                posts.user_id <> excluded.user_id
             """, (
                 post["user_id"],
                 post["post_id"],
